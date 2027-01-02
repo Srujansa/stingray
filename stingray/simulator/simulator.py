@@ -561,8 +561,10 @@ class Simulator(object):
 
         Parameters
         ----------
-        s : array-like
-            Underlying variability signal
+        s : array-like or :class:`~stingray.Lightcurve`
+            Underlying variability signal. If a :class:`~stingray.Lightcurve` is
+            passed, its ``time[0]`` and ``mjdref`` are preserved; otherwise
+            ``self.tstart`` is treated as the left edge of the first bin.
         h : array-like
             Impulse response
         mode : str
@@ -578,14 +580,9 @@ class Simulator(object):
         -------
         lightCurve : :class:`~stingray.Lightcurve` object
         """
-        if isinstance(s, Lightcurve):
-            tstart = s.time[0]
-            mjdref = s.mjdref
-            counts = s.counts
-        else:
-            tstart = self.tstart
-            mjdref = 0.0
-            counts = s
+        is_lc = isinstance(s, Lightcurve)
+        counts = s.counts if is_lc else s
+        mjdref = s.mjdref if is_lc else 0.0
 
         lc = signal.fftconvolve(counts, h)
 
@@ -597,7 +594,11 @@ class Simulator(object):
             start_bin = len(h) - 1
             lc = lc[start_bin : len(counts)]
 
-        time = self.dt * np.arange(start_bin, start_bin + len(lc)) + tstart
+        bins = np.arange(start_bin, start_bin + len(lc))
+        if is_lc:
+            time = self.dt * bins + s.time[0]
+        else:
+            time = self.dt * (bins + 0.5) + self.tstart
         err = np.zeros_like(time)
         return Lightcurve(
             time, lc, err_dist="gauss", dt=self.dt, err=err, mjdref=mjdref, skip_checks=True

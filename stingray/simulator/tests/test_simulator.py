@@ -815,9 +815,9 @@ class TestSimulator(object):
 
     @pytest.mark.parametrize("mode", ["same", "filtered", "full"])
     def test_impulse_response_timestamps_and_addition(self, mode):
-        """Output timestamps from impulse-response simulation match the input grid
-        (shifted by ``len(h) - 1`` bins in ``'filtered'`` mode) so light curves can
-        be added directly without manual shifting."""
+        """Output timestamps from impulse-response simulation match the input
+        Lightcurve grid (shifted by ``len(h) - 1`` bins in ``'filtered'`` mode)
+        so light curves can be added directly without manual shifting."""
         dt = 0.1
         sim = Simulator(N=64, mean=10.0, dt=dt, rms=0.2, tstart=10.0, random_state=1)
         h = np.zeros(6)
@@ -840,10 +840,6 @@ class TestSimulator(object):
         assert len(summed) == expected_len
         np.testing.assert_allclose(summed.time, lc_in.time[start : start + expected_len])
 
-        # Raw array input uses Simulator.tstart
-        out_arr = sim.simulate(lc_in.counts, h, mode)
-        np.testing.assert_allclose(out_arr.time, expected_time)
-
         # Lightcurve input preserves its own tstart and mjdref
         lc_ext = Lightcurve(
             dt * np.arange(64) + 50.0,
@@ -864,6 +860,25 @@ class TestSimulator(object):
         )
         with gti_warn_ext:
             assert len(lc_ext + out_ext) == expected_len
+
+    @pytest.mark.parametrize("mode", ["same", "filtered", "full"])
+    def test_impulse_response_array_tstart_bin_edge(self, mode):
+        """Passing a raw count array with ``tstart=var.tstart`` (left edge of
+        the first bin, as in the Lag Analysis tutorial) stays aligned with
+        ``var`` so ``Crossspectrum(lc, var)`` works directly."""
+        var = sampledata.sample_data()
+        sim = Simulator(N=1024, mean=0.5, dt=var.dt, rms=0.4, tstart=var.tstart)
+        s_ir = sim.simple_ir(start=4, width=1)
+
+        lc = sim.simulate(var.counts, s_ir, mode)
+        start = len(s_ir) - 1 if mode == "filtered" else 0
+        expected_time = var.dt * (np.arange(start, start + len(lc)) + 0.5) + var.tstart
+        np.testing.assert_allclose(lc.time, expected_time)
+        np.testing.assert_allclose(lc.time[: len(var) - start], var.time[start:])
+
+        if mode == "same":
+            cs = Crossspectrum(lc, var)
+            assert len(cs.freq) > 0
 
     @pytest.mark.parametrize("mode", ["same", "filtered", "full"])
     def test_impulse_response_lag_recovery(self, mode):
